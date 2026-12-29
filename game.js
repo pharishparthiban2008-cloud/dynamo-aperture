@@ -8,6 +8,8 @@ const overlayEl = document.getElementById('overlay');
 const overlayTitleEl = document.getElementById('overlayTitle');
 const overlaySubtitleEl = document.getElementById('overlaySubtitle');
 const startBtn = document.getElementById('startBtn');
+const leftBtn = document.getElementById('leftBtn');
+const rightBtn = document.getElementById('rightBtn');
 
 let width = 0;
 let height = 0;
@@ -595,6 +597,25 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
+
+function bindHoldControl(btn, keyCode) {
+  const press = (e) => {
+    e.preventDefault();
+    keys.add(keyCode);
+    btn.classList.add('active');
+  };
+  const release = () => {
+    keys.delete(keyCode);
+    btn.classList.remove('active');
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointerleave', release);
+  btn.addEventListener('pointercancel', release);
+}
+
+bindHoldControl(leftBtn, 'ArrowLeft');
+bindHoldControl(rightBtn, 'ArrowRight');
 
 startBtn.addEventListener('click', startGame);
 window.addEventListener('resize', resize);
