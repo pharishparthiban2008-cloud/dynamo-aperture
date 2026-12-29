@@ -1,11 +1,46 @@
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
+const scoreEl = document.getElementById('scoreValue');
+const bestEl = document.getElementById('bestValue');
+const shieldEl = document.getElementById('shieldValue');
+const overlayEl = document.getElementById('overlay');
+const overlayTitleEl = document.getElementById('overlayTitle');
+const overlaySubtitleEl = document.getElementById('overlaySubtitle');
+const startBtn = document.getElementById('startBtn');
+
 let width = 0;
 let height = 0;
 let dpr = 1;
 let lastTime = 0;
 let turbineAngle = 0;
+
+let gameState = 'menu'; // 'menu' | 'playing' | 'gameover'
+let score = 0;
+let bestScore = Number(localStorage.getItem('dynamo_best') || 0);
+bestEl.textContent = bestScore;
+
+const keys = new Set();
+
+const player = {
+  x: 0,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  radius: 14,
+  angle: 0,
+  speed: 1450,
+  drag: 5.5,
+  shield: 3,
+  invulnTimer: 0,
+  dashCooldown: 0,
+  dashTimer: 0,
+  trail: [],
+};
+
+const cells = [];
+const hazards = [];
+let hazardSpawnTimer = 0;
 
 const particles = Array.from({ length: 48 }, () => ({
   x: Math.random(),
@@ -23,10 +58,221 @@ function resize() {
   canvas.width = Math.floor(width * dpr);
   canvas.height = Math.floor(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (gameState === 'menu') {
+    player.x = width * 0.5;
+    player.y = height * 0.5;
+  }
+}
+
+function spawnCell() {
+  const margin = 50;
+  cells.push({
+    x: margin + Math.random() * Math.max(100, width - margin * 2),
+    y: margin + Math.random() * Math.max(100, height - margin * 2),
+    radius: 9,
+    pulse: Math.random() * Math.PI * 2,
+  });
+}
+
+function spawnHazard() {
+  const edge = Math.floor(Math.random() * 4);
+  let x = 0;
+  let y = 0;
+  if (edge === 0) {
+    x = Math.random() * width;
+    y = -20;
+  } else if (edge === 1) {
+    x = width + 20;
+    y = Math.random() * height;
+  } else if (edge === 2) {
+    x = Math.random() * width;
+    y = height + 20;
+  } else {
+    x = -20;
+    y = Math.random() * height;
+  }
+
+  const targetX = width * (0.25 + Math.random() * 0.5);
+  const targetY = height * (0.25 + Math.random() * 0.5);
+  const angle = Math.atan2(targetY - y, targetX - x);
+  const speed = 130 + Math.random() * 110 + Math.min(score * 2, 160);
+
+  hazards.push({
+    x,
+    y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    radius: 10 + Math.random() * 6,
+    spin: (Math.random() - 0.5) * 6,
+    angle: 0,
+  });
+}
+
+function startGame() {
+  score = 0;
+  scoreEl.textContent = score;
+  player.x = width * 0.5;
+  player.y = height * 0.5;
+  player.vx = 0;
+  player.vy = 0;
+  player.shield = 3;
+  player.invulnTimer = 1.0;
+  player.dashCooldown = 0;
+  player.dashTimer = 0;
+  player.trail.length = 0;
+  shieldEl.textContent = player.shield;
+
+  cells.length = 0;
+  hazards.length = 0;
+  hazardSpawnTimer = 0.6;
+
+  for (let i = 0; i < 4; i++) {
+    spawnCell();
+  }
+
+  gameState = 'playing';
+  overlayEl.classList.add('hidden');
+}
+
+function endGame() {
+  gameState = 'gameover';
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem('dynamo_best', String(bestScore));
+    bestEl.textContent = bestScore;
+  }
+  overlayTitleEl.textContent = 'SYSTEM OFFLINE';
+  overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
+  startBtn.textContent = 'RETRY';
+  overlayEl.classList.remove('hidden');
+}
+
+function triggerDash() {
+  if (gameState !== 'playing' || player.dashCooldown > 0) return;
+
+  let dx = 0;
+  let dy = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) dy -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) dy += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
+
+  const len = Math.hypot(dx, dy);
+  const dirX = len > 0 ? dx / len : Math.cos(player.angle);
+  const dirY = len > 0 ? dy / len : Math.sin(player.angle);
+
+  player.vx = dirX * 680;
+  player.vy = dirY * 680;
+  player.dashTimer = 0.16;
+  player.dashCooldown = 0.9;
+}
+
+function updatePlayer(dt) {
+  let moveX = 0;
+  let moveY = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) moveY -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) moveY += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
+
+  const len = Math.hypot(moveX, moveY);
+  if (len > 0) {
+    moveX /= len;
+    moveY /= len;
+    player.vx += moveX * player.speed * dt;
+    player.vy += moveY * player.speed * dt;
+    player.angle = Math.atan2(moveY, moveX);
+  }
+
+  const dragFactor = Math.exp(-player.drag * dt);
+  player.vx *= dragFactor;
+  player.vy *= dragFactor;
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Keep player inside viewport
+  const pad = player.radius + 6;
+  if (player.x < pad) {
+    player.x = pad;
+    player.vx = 0;
+  } else if (player.x > width - pad) {
+    player.x = width - pad;
+    player.vx = 0;
+  }
+  if (player.y < pad) {
+    player.y = pad;
+    player.vy = 0;
+  } else if (player.y > height - pad) {
+    player.y = height - pad;
+    player.vy = 0;
+  }
+
+  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+  if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+
+  player.trail.push({ x: player.x, y: player.y, alpha: player.dashTimer > 0 ? 0.7 : 0.35 });
+  if (player.trail.length > 14) player.trail.shift();
+  for (const t of player.trail) {
+    t.alpha *= 0.86;
+  }
+}
+
+function updateGame(dt) {
+  if (gameState !== 'playing') return;
+
+  updatePlayer(dt);
+
+  // Collect energy cells
+  for (let i = cells.length - 1; i >= 0; i--) {
+    const c = cells[i];
+    c.pulse += dt * 4;
+    const dist = Math.hypot(player.x - c.x, player.y - c.y);
+    if (dist < player.radius + c.radius + 4) {
+      cells.splice(i, 1);
+      score += 10;
+      scoreEl.textContent = score;
+      spawnCell();
+    }
+  }
+
+  // Spawn & update hazards
+  hazardSpawnTimer -= dt;
+  if (hazardSpawnTimer <= 0) {
+    spawnHazard();
+    hazardSpawnTimer = Math.max(0.32, 1.15 - score * 0.004);
+  }
+
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    const h = hazards[i];
+    h.x += h.vx * dt;
+    h.y += h.vy * dt;
+    h.angle += h.spin * dt;
+
+    if (h.x < -60 || h.x > width + 60 || h.y < -60 || h.y > height + 60) {
+      hazards.splice(i, 1);
+      continue;
+    }
+
+    if (player.invulnTimer <= 0 && player.dashTimer <= 0) {
+      const dist = Math.hypot(player.x - h.x, player.y - h.y);
+      if (dist < player.radius + h.radius - 2) {
+        hazards.splice(i, 1);
+        player.shield -= 1;
+        shieldEl.textContent = Math.max(0, player.shield);
+        player.invulnTimer = 1.2;
+        if (player.shield <= 0) {
+          endGame();
+          return;
+        }
+      }
+    }
+  }
 }
 
 function drawBackdrop(cx, cy, maxRadius) {
-  // Deep pit radial gradient
   const pitGrad = ctx.createRadialGradient(cx, cy, maxRadius * 0.08, cx, cy, maxRadius * 1.1);
   pitGrad.addColorStop(0, '#0d1b26');
   pitGrad.addColorStop(0.45, '#081119');
@@ -35,7 +281,6 @@ function drawBackdrop(cx, cy, maxRadius) {
   ctx.fillStyle = pitGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle concentric concrete/steel pit rings
   const ringRadii = [0.28, 0.44, 0.62, 0.82];
   ctx.save();
   for (let i = 0; i < ringRadii.length; i++) {
@@ -60,7 +305,6 @@ function drawTurbine(cx, cy, radius, angle) {
     ctx.save();
     ctx.rotate(a);
 
-    // Turbine blade
     ctx.beginPath();
     ctx.moveTo(radius * 0.18, -radius * 0.04);
     ctx.quadraticCurveTo(radius * 0.55, -radius * 0.11, radius * 0.9, -radius * 0.02);
@@ -81,7 +325,6 @@ function drawTurbine(cx, cy, radius, angle) {
     ctx.restore();
   }
 
-  // Central rotor hub
   const hubGrad = ctx.createRadialGradient(0, 0, radius * 0.02, 0, 0, radius * 0.2);
   hubGrad.addColorStop(0, '#1f3648');
   hubGrad.addColorStop(0.7, '#0f1c26');
@@ -94,6 +337,95 @@ function drawTurbine(cx, cy, radius, angle) {
   ctx.strokeStyle = 'rgba(110, 190, 225, 0.18)';
   ctx.lineWidth = 2;
   ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawCells() {
+  for (const c of cells) {
+    const r = c.radius + Math.sin(c.pulse) * 1.8;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r * 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.16)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#5eead4';
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawHazards() {
+  for (const h of hazards) {
+    ctx.save();
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.angle);
+
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rad = i % 2 === 0 ? h.radius : h.radius * 0.55;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#f97316';
+    ctx.fill();
+    ctx.strokeStyle = '#fed7aa';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawPlayer() {
+  // Motion trail
+  for (let i = 0; i < player.trail.length; i++) {
+    const t = player.trail[i];
+    const ratio = (i + 1) / player.trail.length;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, player.radius * 0.65 * ratio, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(125, 211, 252, ${t.alpha * 0.45})`;
+    ctx.fill();
+  }
+
+  if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 14) % 2 === 0) {
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+
+  // Outer glow
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius * 1.45, 0, Math.PI * 2);
+  ctx.fillStyle = player.dashTimer > 0 ? 'rgba(94, 234, 212, 0.28)' : 'rgba(125, 211, 252, 0.14)';
+  ctx.fill();
+
+  // Player body (directional craft / diver)
+  ctx.beginPath();
+  ctx.moveTo(player.radius + 3, 0);
+  ctx.lineTo(-player.radius * 0.75, -player.radius * 0.85);
+  ctx.lineTo(-player.radius * 0.4, 0);
+  ctx.lineTo(-player.radius * 0.75, player.radius * 0.85);
+  ctx.closePath();
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fill();
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Visor core
+  ctx.beginPath();
+  ctx.arc(2, 0, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
 
   ctx.restore();
 }
@@ -121,6 +453,7 @@ function render(now) {
   lastTime = now;
 
   turbineAngle += dt * 0.35;
+  updateGame(dt);
 
   const cx = width * 0.5;
   const cy = height * 0.5;
@@ -131,9 +464,34 @@ function render(now) {
   drawTurbine(cx, cy, turbineRadius, turbineAngle);
   updateAndDrawParticles(dt);
 
+  if (gameState !== 'menu') {
+    drawCells();
+    drawHazards();
+    drawPlayer();
+  }
+
   requestAnimationFrame(render);
 }
 
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (gameState === 'playing') {
+      triggerDash();
+    } else {
+      startGame();
+    }
+  } else if (e.code === 'Enter' && gameState !== 'playing') {
+    startGame();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+});
+
+startBtn.addEventListener('click', startGame);
 window.addEventListener('resize', resize);
 resize();
 requestAnimationFrame(render);
