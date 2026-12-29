@@ -6,12 +6,13 @@ const coinsEl = document.getElementById('coinsValue');
 const phaseEl = document.getElementById('phaseValue');
 const timerEl = document.getElementById('timerValue');
 const bestEl = document.getElementById('bestValue');
-const shieldEl = document.getElementById('shieldValue');
+const livesEl = document.getElementById('livesValue');
 const overlayEl = document.getElementById('overlay');
 const overlayTitleEl = document.getElementById('overlayTitle');
 const overlaySubtitleEl = document.getElementById('overlaySubtitle');
 const startBtn = document.getElementById('startBtn');
 const level2Btn = document.getElementById('level2Btn');
+const restartBtn = document.getElementById('restartBtn');
 const leftBtn = document.getElementById('leftBtn');
 const rightBtn = document.getElementById('rightBtn');
 const jumpBtn = document.getElementById('jumpBtn');
@@ -68,6 +69,7 @@ const obstacles = [];
 const enemies = [];
 const powerUps = [];
 let powerUpSpawnTimer = 5;
+let boss = null;
 let hazardSpawnTimer = 0;
 let groundHeight = 76;
 let keyItem = null;
@@ -200,7 +202,7 @@ function updateEnemies(dt) {
       const dist = Math.hypot(player.x - e.x, player.y - e.y);
       if (dist < player.radius + e.radius - 2) {
         player.shield -= 1;
-        shieldEl.textContent = Math.max(0, player.shield);
+        renderLives();
         player.invulnTimer = 1.2;
         if (player.shield <= 0) {
           endGame();
@@ -270,6 +272,11 @@ function spawnHazard() {
   });
 }
 
+function renderLives() {
+  const count = Math.max(0, Math.min(3, player.shield));
+  livesEl.textContent = '♥'.repeat(count) + '♡'.repeat(3 - count);
+}
+
 function startGame(startPhase = 1) {
   score = 0;
   coinCount = 0;
@@ -290,15 +297,19 @@ function startGame(startPhase = 1) {
   player.speedBoostTimer = 0;
   player.magnetTimer = 0;
   player.trail.length = 0;
-  shieldEl.textContent = player.shield;
+  renderLives();
 
   cells.length = 0;
   coins.length = 0;
   hazards.length = 0;
   powerUps.length = 0;
   powerUpSpawnTimer = 5;
+  boss = null;
   spawnObstacles();
   spawnEnemies();
+  if (startPhase >= 2) {
+    spawnBoss();
+  }
   hazardSpawnTimer = 0.6;
   keyItem = null;
   keySpawnTimer = 3.5;
@@ -314,13 +325,125 @@ function startGame(startPhase = 1) {
   overlayEl.classList.add('hidden');
 }
 
+function spawnBoss() {
+  boss = {
+    x: width * 0.5,
+    y: 110,
+    vx: 155,
+    radius: 34,
+    hp: 5,
+    maxHp: 5,
+    hitFlash: 0,
+    pulse: 0,
+  };
+}
+
+function updateBoss(dt) {
+  if (!boss) return;
+  boss.x += boss.vx * dt;
+  boss.pulse += dt * 4;
+  if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
+
+  if (boss.x < boss.radius + 24) {
+    boss.x = boss.radius + 24;
+    boss.vx = Math.abs(boss.vx);
+  } else if (boss.x > width - boss.radius - 24) {
+    boss.x = width - boss.radius - 24;
+    boss.vx = -Math.abs(boss.vx);
+  }
+
+  const dist = Math.hypot(player.x - boss.x, player.y - boss.y);
+  if (dist < player.radius + boss.radius) {
+    const stomping = player.vy > 0 && player.y < boss.y - boss.radius * 0.35;
+    if (player.dashTimer > 0 || stomping) {
+      if (boss.hitFlash <= 0) {
+        boss.hp -= 1;
+        boss.hitFlash = 0.45;
+        score += 100;
+        scoreEl.textContent = score;
+        player.vy = -420;
+        player.invulnTimer = 0.6;
+        if (boss.hp <= 0) {
+          boss = null;
+          showVictory();
+          return;
+        }
+      }
+    } else if (player.invulnTimer <= 0) {
+      player.shield -= 1;
+      renderLives();
+      player.invulnTimer = 1.2;
+      if (player.shield <= 0) {
+        endGame();
+      }
+    }
+  }
+}
+
+function drawBoss() {
+  if (!boss) return;
+  const bob = Math.sin(boss.pulse) * 4;
+  ctx.save();
+  ctx.translate(boss.x, boss.y + bob);
+
+  // Boss aura
+  ctx.beginPath();
+  ctx.arc(0, 0, boss.radius * 1.45, 0, Math.PI * 2);
+  ctx.fillStyle = boss.hitFlash > 0 ? 'rgba(255, 255, 255, 0.35)' : 'rgba(168, 85, 247, 0.24)';
+  ctx.fill();
+
+  // Boss core
+  ctx.beginPath();
+  ctx.arc(0, 0, boss.radius, 0, Math.PI * 2);
+  ctx.fillStyle = boss.hitFlash > 0 ? '#f8fafc' : '#7e22ce';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#e9d5ff';
+  ctx.stroke();
+
+  // Boss eyes
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(-11, -4, 4.5, 0, Math.PI * 2);
+  ctx.arc(11, -4, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Boss HP bar
+  const barW = 76;
+  const barH = 8;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(-barW / 2, -boss.radius - 20, barW, barH);
+  ctx.fillStyle = '#f43f5e';
+  ctx.fillRect(-barW / 2, -boss.radius - 20, barW * (boss.hp / boss.maxHp), barH);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-barW / 2, -boss.radius - 20, barW, barH);
+
+  ctx.restore();
+}
+
+function showVictory() {
+  gameState = 'victory';
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem('dynamo_best', String(bestScore));
+    bestEl.textContent = bestScore;
+  }
+  overlayTitleEl.textContent = 'VICTORY!';
+  overlaySubtitleEl.innerHTML = `Final Boss Defeated!<br />Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Best: <strong>${bestScore}</strong>`;
+  startBtn.textContent = 'PLAY AGAIN';
+  restartBtn.style.display = 'inline-block';
+  level2Btn.style.display = 'none';
+  overlayEl.classList.remove('hidden');
+}
+
 function showLevelComplete() {
   gameState = 'levelComplete';
   level2Unlocked = true;
   localStorage.setItem('dynamo_level2_unlocked', 'true');
   updateLevel2Button();
   overlayTitleEl.textContent = 'LEVEL 1 COMPLETE!';
-  overlaySubtitleEl.innerHTML = `Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Shield: <strong>${player.shield}</strong><br />Press <strong>Space</strong> or click below for Phase 2.`;
+  overlaySubtitleEl.innerHTML = `Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Lives: <strong>${player.shield}/3</strong><br />Press <strong>Space</strong> or click below for Phase 2.`;
   startBtn.textContent = 'NEXT LEVEL';
   overlayEl.classList.remove('hidden');
 }
@@ -331,6 +454,7 @@ function continueNextLevel() {
   phaseEl.textContent = phase;
   timerEl.textContent = Math.ceil(phaseTimer);
   player.invulnTimer = 1.0;
+  spawnBoss();
   gameState = 'playing';
   overlayEl.classList.add('hidden');
 }
@@ -345,6 +469,8 @@ function endGame() {
   overlayTitleEl.textContent = 'SYSTEM OFFLINE';
   overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Phase: <strong>${phase}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
   startBtn.textContent = 'RETRY';
+  restartBtn.style.display = 'inline-block';
+  level2Btn.style.display = 'inline-block';
   overlayEl.classList.remove('hidden');
 }
 
@@ -483,6 +609,7 @@ function updateGame(dt) {
 
   updateObstacles(dt);
   updateEnemies(dt);
+  updateBoss(dt);
   updatePowerUps(dt);
   if (gameState !== 'playing') return;
   updatePlayer(dt);
@@ -559,7 +686,7 @@ function updateGame(dt) {
       if (dist < player.radius + h.radius - 2) {
         hazards.splice(i, 1);
         player.shield -= 1;
-        shieldEl.textContent = Math.max(0, player.shield);
+        renderLives();
         player.invulnTimer = 1.2;
         if (player.shield <= 0) {
           endGame();
@@ -760,7 +887,7 @@ function updatePowerUps(dt) {
       } else if (p.type === 'shield') {
         if (player.shield < 3) {
           player.shield += 1;
-          shieldEl.textContent = player.shield;
+          renderLives();
         } else {
           player.invulnTimer = 2.5;
         }
@@ -980,6 +1107,7 @@ function render(now) {
     drawKey();
     drawHazards();
     drawEnemies();
+    drawBoss();
     drawPowerUps();
     drawPlayer();
   }
@@ -1043,11 +1171,19 @@ jumpBtn.addEventListener('pointerleave', releaseJump);
 jumpBtn.addEventListener('pointercancel', releaseJump);
 
 startBtn.addEventListener('click', () => {
+  restartBtn.style.display = 'none';
+  level2Btn.style.display = 'inline-block';
   if (gameState === 'levelComplete') {
     continueNextLevel();
   } else {
     startGame(1);
   }
+});
+
+restartBtn.addEventListener('click', () => {
+  restartBtn.style.display = 'none';
+  level2Btn.style.display = 'inline-block';
+  startGame(1);
 });
 
 level2Btn.addEventListener('click', () => {
