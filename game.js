@@ -209,7 +209,7 @@ function endGame() {
     bestEl.textContent = bestScore;
   }
   overlayTitleEl.textContent = 'SYSTEM OFFLINE';
-  overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
+  overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
   startBtn.textContent = 'RETRY';
   overlayEl.classList.remove('hidden');
 }
