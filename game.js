@@ -47,7 +47,7 @@ const player = {
   vy: 0,
   radius: 14,
   angle: 0,
-  speed: 1450,
+  speed: 2200,
   drag: 5.5,
   gravity: 1350,
   jumpVelocity: -580,
