@@ -49,6 +49,7 @@ const player = {
 const cells = [];
 const coins = [];
 const hazards = [];
+const obstacles = [];
 let hazardSpawnTimer = 0;
 let groundHeight = 76;
 let keyItem = null;
@@ -97,6 +98,27 @@ function spawnCoin() {
     radius: 10,
     spin: Math.random() * Math.PI * 2,
   });
+}
+
+function spawnObstacles() {
+  obstacles.length = 0;
+  const groundY = height - groundHeight;
+  const specs = [
+    { xRatio: 0.22, yOffset: 110, w: 120, h: 22 },
+    { xRatio: 0.5, yOffset: 190, w: 140, h: 22 },
+    { xRatio: 0.78, yOffset: 110, w: 120, h: 22 },
+    { xRatio: 0.36, yOffset: 44, w: 44, h: 44 },
+    { xRatio: 0.64, yOffset: 44, w: 44, h: 44 },
+  ];
+
+  for (const s of specs) {
+    obstacles.push({
+      x: Math.max(24, Math.min(width - s.w - 24, width * s.xRatio - s.w * 0.5)),
+      y: Math.max(60, groundY - s.yOffset),
+      w: s.w,
+      h: s.h,
+    });
+  }
 }
 
 function spawnKey() {
@@ -163,6 +185,7 @@ function startGame() {
   cells.length = 0;
   coins.length = 0;
   hazards.length = 0;
+  spawnObstacles();
   hazardSpawnTimer = 0.6;
   keyItem = null;
   keySpawnTimer = 3.5;
@@ -217,6 +240,42 @@ function triggerDash() {
   player.dashCooldown = 0.9;
 }
 
+function resolveObstacleCollisions() {
+  for (const obs of obstacles) {
+    const closestX = Math.max(obs.x, Math.min(player.x, obs.x + obs.w));
+    const closestY = Math.max(obs.y, Math.min(player.y, obs.y + obs.h));
+    const dx = player.x - closestX;
+    const dy = player.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < player.radius * player.radius) {
+      const dist = Math.sqrt(distSq);
+      if (dist === 0) {
+        player.y = obs.y - player.radius;
+        player.vy = 0;
+        player.onGround = true;
+        continue;
+      }
+
+      const overlap = player.radius - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      player.x += nx * overlap;
+      player.y += ny * overlap;
+
+      if (ny < -0.5 && player.vy >= 0) {
+        player.vy = 0;
+        player.onGround = true;
+      } else if (ny > 0.5 && player.vy < 0) {
+        player.vy = 0;
+      } else if (Math.abs(nx) > 0.5) {
+        player.vx = 0;
+      }
+    }
+  }
+}
+
 function updatePlayer(dt) {
   let moveX = 0;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
@@ -254,6 +313,8 @@ function updatePlayer(dt) {
     } else {
       player.onGround = false;
     }
+
+    resolveObstacleCollisions();
 
     if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
     if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
@@ -497,6 +558,22 @@ function updatePlayer(dt) {
   }
 }
 
+function drawObstacles() {
+  for (const obs of obstacles) {
+    ctx.save();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(obs.x, obs.y, obs.w, 4);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+    ctx.restore();
+  }
+}
+
 function drawKey() {
     if (!keyItem) return;
     const bob = Math.sin(keyItem.pulse) * 4;
@@ -638,6 +715,7 @@ function drawKey() {
     updateAndDrawParticles(dt);
 
     if (gameState !== 'menu') {
+      drawObstacles();
       drawCells();
       drawCoins();
       drawKey();
