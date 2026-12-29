@@ -116,6 +116,19 @@ body {
   z-index: 10;
 }
 
+.controls-right {
+  left: auto;
+  right: 20px;
+}
+
+.control-btn-wide {
+  width: auto;
+  padding: 0 20px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .control-btn {
   width: 54px;
   height: 54px;

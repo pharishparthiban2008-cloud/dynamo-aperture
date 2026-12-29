@@ -10,6 +10,7 @@ const overlaySubtitleEl = document.getElementById('overlaySubtitle');
 const startBtn = document.getElementById('startBtn');
 const leftBtn = document.getElementById('leftBtn');
 const rightBtn = document.getElementById('rightBtn');
+const jumpBtn = document.getElementById('jumpBtn');
 
 let width = 0;
 let height = 0;
@@ -33,6 +34,9 @@ const player = {
   angle: 0,
   speed: 1450,
   drag: 5.5,
+  gravity: 1350,
+  jumpVelocity: -580,
+  onGround: false,
   shield: 3,
   invulnTimer: 0,
   dashCooldown: 0,
@@ -167,6 +171,12 @@ function endGame() {
   overlayEl.classList.remove('hidden');
 }
 
+function triggerJump() {
+  if (gameState !== 'playing' || !player.onGround) return;
+  player.vy = player.jumpVelocity;
+  player.onGround = false;
+}
+
 function triggerDash() {
   if (gameState !== 'playing' || player.dashCooldown > 0) return;
 
@@ -189,435 +199,444 @@ function triggerDash() {
 
 function updatePlayer(dt) {
   let moveX = 0;
-  let moveY = 0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) moveY -= 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) moveY += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
 
-  const len = Math.hypot(moveX, moveY);
-  if (len > 0) {
-    moveX /= len;
-    moveY /= len;
-    player.vx += moveX * player.speed * dt;
-    player.vy += moveY * player.speed * dt;
-    player.angle = Math.atan2(moveY, moveX);
-  }
+    if (moveX !== 0) {
+      player.vx += moveX * player.speed * dt;
+      player.angle = moveX > 0 ? 0 : Math.PI;
+    }
 
-  const dragFactor = Math.exp(-player.drag * dt);
-  player.vx *= dragFactor;
-  player.vy *= dragFactor;
+    const dragFactor = Math.exp(-player.drag * dt);
+    player.vx *= dragFactor;
+    player.vy += player.gravity * dt;
 
-  player.x += player.vx * dt;
-  player.y += player.vy * dt;
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
 
-  // Keep player inside viewport
-  const pad = player.radius + 6;
-  if (player.x < pad) {
-    player.x = pad;
-    player.vx = 0;
-  } else if (player.x > width - pad) {
-    player.x = width - pad;
-    player.vx = 0;
-  }
-  if (player.y < pad) {
-    player.y = pad;
-    player.vy = 0;
-  } else if (player.y > height - groundHeight - pad) {
-    player.y = height - groundHeight - pad;
-    player.vy = 0;
-  }
+    // Keep player inside viewport and on ground
+    const pad = player.radius + 6;
+    const groundY = height - groundHeight - pad;
+    if (player.x < pad) {
+      player.x = pad;
+      player.vx = 0;
+    } else if (player.x > width - pad) {
+      player.x = width - pad;
+      player.vx = 0;
+    }
+    if (player.y < pad) {
+      player.y = pad;
+      player.vy = 0;
+    } else if (player.y >= groundY) {
+      player.y = groundY;
+      player.vy = 0;
+      player.onGround = true;
+    } else {
+      player.onGround = false;
+    }
 
-  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
-  if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
-  if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+    if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+    if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
 
-  player.trail.push({ x: player.x, y: player.y, alpha: player.dashTimer > 0 ? 0.7 : 0.35 });
-  if (player.trail.length > 14) player.trail.shift();
-  for (const t of player.trail) {
-    t.alpha *= 0.86;
-  }
-}
-
-function updateGame(dt) {
-  if (gameState !== 'playing') return;
-
-  updatePlayer(dt);
-
-  // Collect energy cells
-  for (let i = cells.length - 1; i >= 0; i--) {
-    const c = cells[i];
-    c.pulse += dt * 4;
-    const dist = Math.hypot(player.x - c.x, player.y - c.y);
-    if (dist < player.radius + c.radius + 4) {
-      cells.splice(i, 1);
-      score += 10;
-      scoreEl.textContent = score;
-      spawnCell();
+    player.trail.push({ x: player.x, y: player.y, alpha: player.dashTimer > 0 ? 0.7 : 0.35 });
+    if (player.trail.length > 14) player.trail.shift();
+    for (const t of player.trail) {
+      t.alpha *= 0.86;
     }
   }
 
-  // Spawn & collect golden key
-  if (!keyItem) {
-    keySpawnTimer -= dt;
-    if (keySpawnTimer <= 0) {
-      spawnKey();
-    }
-  } else {
-    keyItem.pulse += dt * 4.5;
-    const keyDist = Math.hypot(player.x - keyItem.x, player.y - keyItem.y);
-    if (keyDist < player.radius + keyItem.radius + 4) {
-      score += 50;
-      scoreEl.textContent = score;
-      if (player.shield < 3) {
-        player.shield += 1;
-        shieldEl.textContent = player.shield;
+  function updateGame(dt) {
+    if (gameState !== 'playing') return;
+
+    updatePlayer(dt);
+
+    // Collect energy cells
+    for (let i = cells.length - 1; i >= 0; i--) {
+      const c = cells[i];
+      c.pulse += dt * 4;
+      const dist = Math.hypot(player.x - c.x, player.y - c.y);
+      if (dist < player.radius + c.radius + 4) {
+        cells.splice(i, 1);
+        score += 10;
+        scoreEl.textContent = score;
+        spawnCell();
       }
-      keyItem = null;
-      keySpawnTimer = 7 + Math.random() * 4;
-    }
-  }
-
-  // Spawn & update hazards
-  hazardSpawnTimer -= dt;
-  if (hazardSpawnTimer <= 0) {
-    spawnHazard();
-    hazardSpawnTimer = Math.max(0.32, 1.15 - score * 0.004);
-  }
-
-  for (let i = hazards.length - 1; i >= 0; i--) {
-    const h = hazards[i];
-    h.x += h.vx * dt;
-    h.y += h.vy * dt;
-    h.angle += h.spin * dt;
-
-    if (h.x < -60 || h.x > width + 60 || h.y < -60 || h.y > height + 60) {
-      hazards.splice(i, 1);
-      continue;
     }
 
-    if (player.invulnTimer <= 0 && player.dashTimer <= 0) {
-      const dist = Math.hypot(player.x - h.x, player.y - h.y);
-      if (dist < player.radius + h.radius - 2) {
+    // Spawn & collect golden key
+    if (!keyItem) {
+      keySpawnTimer -= dt;
+      if (keySpawnTimer <= 0) {
+        spawnKey();
+      }
+    } else {
+      keyItem.pulse += dt * 4.5;
+      const keyDist = Math.hypot(player.x - keyItem.x, player.y - keyItem.y);
+      if (keyDist < player.radius + keyItem.radius + 4) {
+        score += 50;
+        scoreEl.textContent = score;
+        if (player.shield < 3) {
+          player.shield += 1;
+          shieldEl.textContent = player.shield;
+        }
+        keyItem = null;
+        keySpawnTimer = 7 + Math.random() * 4;
+      }
+    }
+
+    // Spawn & update hazards
+    hazardSpawnTimer -= dt;
+    if (hazardSpawnTimer <= 0) {
+      spawnHazard();
+      hazardSpawnTimer = Math.max(0.32, 1.15 - score * 0.004);
+    }
+
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+      h.angle += h.spin * dt;
+
+      if (h.x < -60 || h.x > width + 60 || h.y < -60 || h.y > height + 60) {
         hazards.splice(i, 1);
-        player.shield -= 1;
-        shieldEl.textContent = Math.max(0, player.shield);
-        player.invulnTimer = 1.2;
-        if (player.shield <= 0) {
-          endGame();
-          return;
+        continue;
+      }
+
+      if (player.invulnTimer <= 0 && player.dashTimer <= 0) {
+        const dist = Math.hypot(player.x - h.x, player.y - h.y);
+        if (dist < player.radius + h.radius - 2) {
+          hazards.splice(i, 1);
+          player.shield -= 1;
+          shieldEl.textContent = Math.max(0, player.shield);
+          player.invulnTimer = 1.2;
+          if (player.shield <= 0) {
+            endGame();
+            return;
+          }
         }
       }
     }
   }
-}
 
-function drawBackdrop(cx, cy, maxRadius) {
-  // Colourful twilight-to-horizon sky gradient
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, height - groundHeight);
-  skyGrad.addColorStop(0, '#1e1b4b');
-  skyGrad.addColorStop(0.45, '#4c1d95');
-  skyGrad.addColorStop(0.78, '#be185d');
-  skyGrad.addColorStop(1, '#f97316');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, width, height - groundHeight);
+  function drawBackdrop(cx, cy, maxRadius) {
+    // Colourful twilight-to-horizon sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height - groundHeight);
+    skyGrad.addColorStop(0, '#1e1b4b');
+    skyGrad.addColorStop(0.45, '#4c1d95');
+    skyGrad.addColorStop(0.78, '#be185d');
+    skyGrad.addColorStop(1, '#f97316');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, height - groundHeight);
 
-  // Glowing sun / horizon orb
-  const sunY = height - groundHeight - 30;
-  const sunGrad = ctx.createRadialGradient(cx, sunY, 10, cx, sunY, maxRadius * 0.42);
-  sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
-  sunGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.22)');
-  sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-  ctx.fillStyle = sunGrad;
-  ctx.fillRect(0, 0, width, height - groundHeight);
+    // Glowing sun / horizon orb
+    const sunY = height - groundHeight - 30;
+    const sunGrad = ctx.createRadialGradient(cx, sunY, 10, cx, sunY, maxRadius * 0.42);
+    sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+    sunGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.22)');
+    sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, width, height - groundHeight);
 
-  // Distant colourful layered hills
-  const groundY = height - groundHeight;
-  ctx.fillStyle = 'rgba(49, 46, 129, 0.65)';
-  ctx.beginPath();
-  ctx.moveTo(0, groundY);
-  for (let x = 0; x <= width + 80; x += 80) {
-    const hillY = groundY - 48 - Math.sin(x * 0.008) * 28;
-    ctx.lineTo(x, hillY);
-  }
-  ctx.lineTo(width, groundY);
-  ctx.closePath();
-  ctx.fill();
-
-  // Ground plane
-  const groundGrad = ctx.createLinearGradient(0, groundY, 0, height);
-  groundGrad.addColorStop(0, '#15803d');
-  groundGrad.addColorStop(0.22, '#166534');
-  groundGrad.addColorStop(1, '#052e16');
-  ctx.fillStyle = groundGrad;
-  ctx.fillRect(0, groundY, width, groundHeight);
-
-  // Ground top highlight & subtle grass/tile trim
-  ctx.fillStyle = '#4ade80';
-  ctx.fillRect(0, groundY, width, 4);
-
-  ctx.strokeStyle = 'rgba(134, 239, 172, 0.16)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < width; x += 48) {
+    // Distant colourful layered hills
+    const groundY = height - groundHeight;
+    ctx.fillStyle = 'rgba(49, 46, 129, 0.65)';
     ctx.beginPath();
-    ctx.moveTo(x, groundY + 4);
-    ctx.lineTo(x - 16, height);
-    ctx.stroke();
-  }
-}
-
-function drawTurbine(cx, cy, radius, angle) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-
-  const bladeCount = 12;
-  for (let i = 0; i < bladeCount; i++) {
-    const a = (i / bladeCount) * Math.PI * 2;
-    ctx.save();
-    ctx.rotate(a);
-
-    ctx.beginPath();
-    ctx.moveTo(radius * 0.18, -radius * 0.04);
-    ctx.quadraticCurveTo(radius * 0.55, -radius * 0.11, radius * 0.9, -radius * 0.02);
-    ctx.lineTo(radius * 0.9, radius * 0.04);
-    ctx.quadraticCurveTo(radius * 0.5, radius * 0.01, radius * 0.18, radius * 0.05);
-    ctx.closePath();
-
-    const bladeGrad = ctx.createLinearGradient(radius * 0.18, 0, radius * 0.9, 0);
-    bladeGrad.addColorStop(0, '#101d28');
-    bladeGrad.addColorStop(0.6, '#1b2f3f');
-    bladeGrad.addColorStop(1, '#0b141c');
-    ctx.fillStyle = bladeGrad;
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(95, 165, 200, 0.12)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  const hubGrad = ctx.createRadialGradient(0, 0, radius * 0.02, 0, 0, radius * 0.2);
-  hubGrad.addColorStop(0, '#1f3648');
-  hubGrad.addColorStop(0.7, '#0f1c26');
-  hubGrad.addColorStop(1, '#060c11');
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.2, 0, Math.PI * 2);
-  ctx.fillStyle = hubGrad;
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(110, 190, 225, 0.18)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawCells() {
-  for (const c of cells) {
-    const r = c.radius + Math.sin(c.pulse) * 1.8;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, r * 1.9, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(94, 234, 212, 0.16)';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#5eead4';
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-function drawKey() {
-  if (!keyItem) return;
-  const bob = Math.sin(keyItem.pulse) * 4;
-  const kx = keyItem.x;
-  const ky = keyItem.y + bob;
-
-  ctx.save();
-  ctx.translate(kx, ky);
-
-  // Golden aura
-  ctx.beginPath();
-  ctx.arc(0, 0, 22, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-  ctx.fill();
-
-  // Key bow (ring)
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(-6, 0, 6, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Key shaft & teeth
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(12, 0);
-  ctx.moveTo(7, 0);
-  ctx.lineTo(7, 5);
-  ctx.moveTo(11, 0);
-  ctx.lineTo(11, 6);
-  ctx.stroke();
-
-  ctx.restore();
-}
-function drawHazards() {
-  for (const h of hazards) {
-    ctx.save();
-    ctx.translate(h.x, h.y);
-    ctx.rotate(h.angle);
-
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const rad = i % 2 === 0 ? h.radius : h.radius * 0.55;
-      const px = Math.cos(a) * rad;
-      const py = Math.sin(a) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    ctx.moveTo(0, groundY);
+    for (let x = 0; x <= width + 80; x += 80) {
+      const hillY = groundY - 48 - Math.sin(x * 0.008) * 28;
+      ctx.lineTo(x, hillY);
     }
+    ctx.lineTo(width, groundY);
     ctx.closePath();
-    ctx.fillStyle = '#f97316';
     ctx.fill();
-    ctx.strokeStyle = '#fed7aa';
+
+    // Ground plane
+    const groundGrad = ctx.createLinearGradient(0, groundY, 0, height);
+    groundGrad.addColorStop(0, '#15803d');
+    groundGrad.addColorStop(0.22, '#166534');
+    groundGrad.addColorStop(1, '#052e16');
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, groundY, width, groundHeight);
+
+    // Ground top highlight & subtle grass/tile trim
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(0, groundY, width, 4);
+
+    ctx.strokeStyle = 'rgba(134, 239, 172, 0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < width; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, groundY + 4);
+      ctx.lineTo(x - 16, height);
+      ctx.stroke();
+    }
+  }
+
+  function drawTurbine(cx, cy, radius, angle) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    const bladeCount = 12;
+    for (let i = 0; i < bladeCount; i++) {
+      const a = (i / bladeCount) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+
+      ctx.beginPath();
+      ctx.moveTo(radius * 0.18, -radius * 0.04);
+      ctx.quadraticCurveTo(radius * 0.55, -radius * 0.11, radius * 0.9, -radius * 0.02);
+      ctx.lineTo(radius * 0.9, radius * 0.04);
+      ctx.quadraticCurveTo(radius * 0.5, radius * 0.01, radius * 0.18, radius * 0.05);
+      ctx.closePath();
+
+      const bladeGrad = ctx.createLinearGradient(radius * 0.18, 0, radius * 0.9, 0);
+      bladeGrad.addColorStop(0, '#101d28');
+      bladeGrad.addColorStop(0.6, '#1b2f3f');
+      bladeGrad.addColorStop(1, '#0b141c');
+      ctx.fillStyle = bladeGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(95, 165, 200, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const hubGrad = ctx.createRadialGradient(0, 0, radius * 0.02, 0, 0, radius * 0.2);
+    hubGrad.addColorStop(0, '#1f3648');
+    hubGrad.addColorStop(0.7, '#0f1c26');
+    hubGrad.addColorStop(1, '#060c11');
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = hubGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(110, 190, 225, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawCells() {
+    for (const c of cells) {
+      const r = c.radius + Math.sin(c.pulse) * 1.8;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r * 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(94, 234, 212, 0.16)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#5eead4';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawKey() {
+    if (!keyItem) return;
+    const bob = Math.sin(keyItem.pulse) * 4;
+    const kx = keyItem.x;
+    const ky = keyItem.y + bob;
+
+    ctx.save();
+    ctx.translate(kx, ky);
+
+    // Golden aura
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+    ctx.fill();
+
+    // Key bow (ring)
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(-6, 0, 6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Key shaft & teeth
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(12, 0);
+    ctx.moveTo(7, 0);
+    ctx.lineTo(7, 5);
+    ctx.moveTo(11, 0);
+    ctx.lineTo(11, 6);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+  function drawHazards() {
+    for (const h of hazards) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.rotate(h.angle);
+
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const rad = i % 2 === 0 ? h.radius : h.radius * 0.55;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#f97316';
+      ctx.fill();
+      ctx.strokeStyle = '#fed7aa';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawPlayer() {
+    // Motion trail
+    for (let i = 0; i < player.trail.length; i++) {
+      const t = player.trail[i];
+      const ratio = (i + 1) / player.trail.length;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, player.radius * 0.65 * ratio, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(125, 211, 252, ${t.alpha * 0.45})`;
+      ctx.fill();
+    }
+
+    if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 14) % 2 === 0) {
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+
+    // Outer glow
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius * 1.45, 0, Math.PI * 2);
+    ctx.fillStyle = player.dashTimer > 0 ? 'rgba(94, 234, 212, 0.28)' : 'rgba(125, 211, 252, 0.14)';
+    ctx.fill();
+
+    // Player body (directional craft / diver)
+    ctx.beginPath();
+    ctx.moveTo(player.radius + 3, 0);
+    ctx.lineTo(-player.radius * 0.75, -player.radius * 0.85);
+    ctx.lineTo(-player.radius * 0.4, 0);
+    ctx.lineTo(-player.radius * 0.75, player.radius * 0.85);
+    ctx.closePath();
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fill();
+    ctx.strokeStyle = '#e0f2fe';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    // Visor core
+    ctx.beginPath();
+    ctx.arc(2, 0, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+
     ctx.restore();
   }
-}
 
-function drawPlayer() {
-  // Motion trail
-  for (let i = 0; i < player.trail.length; i++) {
-    const t = player.trail[i];
-    const ratio = (i + 1) / player.trail.length;
-    ctx.beginPath();
-    ctx.arc(t.x, t.y, player.radius * 0.65 * ratio, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(125, 211, 252, ${t.alpha * 0.45})`;
-    ctx.fill();
-  }
+  function updateAndDrawParticles(dt) {
+    ctx.save();
+    for (const p of particles) {
+      p.y += p.speedY * dt;
+      p.x += p.drift * dt;
 
-  if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 14) % 2 === 0) {
-    return;
-  }
+      if (p.y < -0.02) p.y = 1.02;
+      if (p.x < -0.02) p.x = 1.02;
+      if (p.x > 1.02) p.x = -0.02;
 
-  ctx.save();
-  ctx.translate(player.x, player.y);
-  ctx.rotate(player.angle);
-
-  // Outer glow
-  ctx.beginPath();
-  ctx.arc(0, 0, player.radius * 1.45, 0, Math.PI * 2);
-  ctx.fillStyle = player.dashTimer > 0 ? 'rgba(94, 234, 212, 0.28)' : 'rgba(125, 211, 252, 0.14)';
-  ctx.fill();
-
-  // Player body (directional craft / diver)
-  ctx.beginPath();
-  ctx.moveTo(player.radius + 3, 0);
-  ctx.lineTo(-player.radius * 0.75, -player.radius * 0.85);
-  ctx.lineTo(-player.radius * 0.4, 0);
-  ctx.lineTo(-player.radius * 0.75, player.radius * 0.85);
-  ctx.closePath();
-  ctx.fillStyle = '#7dd3fc';
-  ctx.fill();
-  ctx.strokeStyle = '#e0f2fe';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Visor core
-  ctx.beginPath();
-  ctx.arc(2, 0, 4, 0, Math.PI * 2);
-  ctx.fillStyle = '#0f172a';
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function updateAndDrawParticles(dt) {
-  ctx.save();
-  for (const p of particles) {
-    p.y += p.speedY * dt;
-    p.x += p.drift * dt;
-
-    if (p.y < -0.02) p.y = 1.02;
-    if (p.x < -0.02) p.x = 1.02;
-    if (p.x > 1.02) p.x = -0.02;
-
-    ctx.beginPath();
-    ctx.arc(p.x * width, p.y * height, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(130, 205, 235, ${p.alpha})`;
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function render(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.05) || 0;
-  lastTime = now;
-
-  turbineAngle += dt * 0.35;
-  updateGame(dt);
-
-  const cx = width * 0.5;
-  const cy = height * 0.5;
-  const maxRadius = Math.hypot(width, height) * 0.5;
-  const turbineRadius = Math.min(width, height) * 0.32;
-
-  drawBackdrop(cx, cy, maxRadius);
-  drawTurbine(cx, cy, turbineRadius, turbineAngle);
-  updateAndDrawParticles(dt);
-
-  if (gameState !== 'menu') {
-    drawCells();
-    drawKey();
-    drawHazards();
-    drawPlayer();
-  }
-
-  requestAnimationFrame(render);
-}
-
-window.addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.code === 'Space') {
-    e.preventDefault();
-    if (gameState === 'playing') {
-      triggerDash();
-    } else {
-      startGame();
+      ctx.beginPath();
+      ctx.arc(p.x * width, p.y * height, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(130, 205, 235, ${p.alpha})`;
+      ctx.fill();
     }
-  } else if (e.code === 'Enter' && gameState !== 'playing') {
-    startGame();
+    ctx.restore();
   }
-});
 
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-});
+  function render(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05) || 0;
+    lastTime = now;
 
-function bindHoldControl(btn, keyCode) {
-  const press = (e) => {
+    turbineAngle += dt * 0.35;
+    updateGame(dt);
+
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const maxRadius = Math.hypot(width, height) * 0.5;
+    const turbineRadius = Math.min(width, height) * 0.32;
+
+    drawBackdrop(cx, cy, maxRadius);
+    drawTurbine(cx, cy, turbineRadius, turbineAngle);
+    updateAndDrawParticles(dt);
+
+    if (gameState !== 'menu') {
+      drawCells();
+      drawKey();
+      drawHazards();
+      drawPlayer();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    keys.add(e.code);
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        triggerJump();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        if (gameState === 'playing') {
+          triggerDash();
+        } else {
+          startGame();
+        }
+      } else if (e.code === 'Enter' && gameState !== 'playing') {
+        startGame();
+      }
+    });
+
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+  });
+
+  function bindHoldControl(btn, keyCode) {
+    const press = (e) => {
+      e.preventDefault();
+      keys.add(keyCode);
+      btn.classList.add('active');
+    };
+    const release = () => {
+      keys.delete(keyCode);
+      btn.classList.remove('active');
+    };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointerleave', release);
+    btn.addEventListener('pointercancel', release);
+  }
+
+  bindHoldControl(leftBtn, 'ArrowLeft');
+  bindHoldControl(rightBtn, 'ArrowRight');
+
+  jumpBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    keys.add(keyCode);
-    btn.classList.add('active');
-  };
-  const release = () => {
-    keys.delete(keyCode);
-    btn.classList.remove('active');
-  };
-  btn.addEventListener('pointerdown', press);
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointerleave', release);
-  btn.addEventListener('pointercancel', release);
-}
+    jumpBtn.classList.add('active');
+    triggerJump();
+  });
+  const releaseJump = () => jumpBtn.classList.remove('active');
+  jumpBtn.addEventListener('pointerup', releaseJump);
+  jumpBtn.addEventListener('pointerleave', releaseJump);
+  jumpBtn.addEventListener('pointercancel', releaseJump);
 
-bindHoldControl(leftBtn, 'ArrowLeft');
-bindHoldControl(rightBtn, 'ArrowRight');
-
-startBtn.addEventListener('click', startGame);
-window.addEventListener('resize', resize);
-resize();
-requestAnimationFrame(render);
+  startBtn.addEventListener('click', startGame);
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(render);
