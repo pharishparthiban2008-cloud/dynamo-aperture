@@ -3,6 +3,8 @@ const ctx = canvas.getContext('2d');
 
 const scoreEl = document.getElementById('scoreValue');
 const coinsEl = document.getElementById('coinsValue');
+const phaseEl = document.getElementById('phaseValue');
+const timerEl = document.getElementById('timerValue');
 const bestEl = document.getElementById('bestValue');
 const shieldEl = document.getElementById('shieldValue');
 const overlayEl = document.getElementById('overlay');
@@ -22,6 +24,9 @@ let turbineAngle = 0;
 let gameState = 'menu'; // 'menu' | 'playing' | 'gameover'
 let score = 0;
 let coinCount = 0;
+let phase = 1;
+const PHASE_DURATION = 30;
+let phaseTimer = PHASE_DURATION;
 let bestScore = Number(localStorage.getItem('dynamo_best') || 0);
 bestEl.textContent = bestScore;
 
@@ -169,8 +174,12 @@ function spawnHazard() {
 function startGame() {
   score = 0;
   coinCount = 0;
+  phase = 1;
+  phaseTimer = PHASE_DURATION;
   scoreEl.textContent = score;
   coinsEl.textContent = coinCount;
+  phaseEl.textContent = phase;
+  timerEl.textContent = Math.ceil(phaseTimer);
   player.x = width * 0.5;
   player.y = height * 0.5;
   player.vx = 0;
@@ -209,7 +218,7 @@ function endGame() {
     bestEl.textContent = bestScore;
   }
   overlayTitleEl.textContent = 'SYSTEM OFFLINE';
-  overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
+  overlaySubtitleEl.innerHTML = `Final Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Phase: <strong>${phase}</strong> &bull; Best: <strong>${bestScore}</strong><br />Press <strong>Space</strong> or click below to retry.`;
   startBtn.textContent = 'RETRY';
   overlayEl.classList.remove('hidden');
 }
@@ -329,6 +338,14 @@ function updatePlayer(dt) {
 
   function updateGame(dt) {
     if (gameState !== 'playing') return;
+
+    phaseTimer -= dt;
+    if (phaseTimer <= 0) {
+      phase += 1;
+      phaseTimer = PHASE_DURATION;
+      phaseEl.textContent = phase;
+    }
+    timerEl.textContent = Math.ceil(phaseTimer);
 
     updatePlayer(dt);
 
