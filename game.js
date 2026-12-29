@@ -41,6 +41,9 @@ const player = {
 const cells = [];
 const hazards = [];
 let hazardSpawnTimer = 0;
+let groundHeight = 76;
+let keyItem = null;
+let keySpawnTimer = 4;
 
 const particles = Array.from({ length: 48 }, () => ({
   x: Math.random(),
@@ -67,12 +70,24 @@ function resize() {
 
 function spawnCell() {
   const margin = 50;
+  const maxY = Math.max(120, height - groundHeight - margin);
   cells.push({
     x: margin + Math.random() * Math.max(100, width - margin * 2),
-    y: margin + Math.random() * Math.max(100, height - margin * 2),
+    y: margin + Math.random() * (maxY - margin),
     radius: 9,
     pulse: Math.random() * Math.PI * 2,
   });
+}
+
+function spawnKey() {
+  const margin = 64;
+  const maxY = Math.max(130, height - groundHeight - margin);
+  keyItem = {
+    x: margin + Math.random() * Math.max(100, width - margin * 2),
+    y: margin + Math.random() * (maxY - margin),
+    radius: 13,
+    pulse: 0,
+  };
 }
 
 function spawnHazard() {
@@ -126,6 +141,8 @@ function startGame() {
   cells.length = 0;
   hazards.length = 0;
   hazardSpawnTimer = 0.6;
+  keyItem = null;
+  keySpawnTimer = 3.5;
 
   for (let i = 0; i < 4; i++) {
     spawnCell();
@@ -204,8 +221,8 @@ function updatePlayer(dt) {
   if (player.y < pad) {
     player.y = pad;
     player.vy = 0;
-  } else if (player.y > height - pad) {
-    player.y = height - pad;
+  } else if (player.y > height - groundHeight - pad) {
+    player.y = height - groundHeight - pad;
     player.vy = 0;
   }
 
@@ -235,6 +252,27 @@ function updateGame(dt) {
       score += 10;
       scoreEl.textContent = score;
       spawnCell();
+    }
+  }
+
+  // Spawn & collect golden key
+  if (!keyItem) {
+    keySpawnTimer -= dt;
+    if (keySpawnTimer <= 0) {
+      spawnKey();
+    }
+  } else {
+    keyItem.pulse += dt * 4.5;
+    const keyDist = Math.hypot(player.x - keyItem.x, player.y - keyItem.y);
+    if (keyDist < player.radius + keyItem.radius + 4) {
+      score += 50;
+      scoreEl.textContent = score;
+      if (player.shield < 3) {
+        player.shield += 1;
+        shieldEl.textContent = player.shield;
+      }
+      keyItem = null;
+      keySpawnTimer = 7 + Math.random() * 4;
     }
   }
 
@@ -273,25 +311,57 @@ function updateGame(dt) {
 }
 
 function drawBackdrop(cx, cy, maxRadius) {
-  const pitGrad = ctx.createRadialGradient(cx, cy, maxRadius * 0.08, cx, cy, maxRadius * 1.1);
-  pitGrad.addColorStop(0, '#0d1b26');
-  pitGrad.addColorStop(0.45, '#081119');
-  pitGrad.addColorStop(0.8, '#050a10');
-  pitGrad.addColorStop(1, '#020407');
-  ctx.fillStyle = pitGrad;
-  ctx.fillRect(0, 0, width, height);
+  // Colourful twilight-to-horizon sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, height - groundHeight);
+  skyGrad.addColorStop(0, '#1e1b4b');
+  skyGrad.addColorStop(0.45, '#4c1d95');
+  skyGrad.addColorStop(0.78, '#be185d');
+  skyGrad.addColorStop(1, '#f97316');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, width, height - groundHeight);
 
-  const ringRadii = [0.28, 0.44, 0.62, 0.82];
-  ctx.save();
-  for (let i = 0; i < ringRadii.length; i++) {
-    const r = maxRadius * ringRadii[i];
+  // Glowing sun / horizon orb
+  const sunY = height - groundHeight - 30;
+  const sunGrad = ctx.createRadialGradient(cx, sunY, 10, cx, sunY, maxRadius * 0.42);
+  sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+  sunGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.22)');
+  sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(0, 0, width, height - groundHeight);
+
+  // Distant colourful layered hills
+  const groundY = height - groundHeight;
+  ctx.fillStyle = 'rgba(49, 46, 129, 0.65)';
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  for (let x = 0; x <= width + 80; x += 80) {
+    const hillY = groundY - 48 - Math.sin(x * 0.008) * 28;
+    ctx.lineTo(x, hillY);
+  }
+  ctx.lineTo(width, groundY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Ground plane
+  const groundGrad = ctx.createLinearGradient(0, groundY, 0, height);
+  groundGrad.addColorStop(0, '#15803d');
+  groundGrad.addColorStop(0.22, '#166534');
+  groundGrad.addColorStop(1, '#052e16');
+  ctx.fillStyle = groundGrad;
+  ctx.fillRect(0, groundY, width, groundHeight);
+
+  // Ground top highlight & subtle grass/tile trim
+  ctx.fillStyle = '#4ade80';
+  ctx.fillRect(0, groundY, width, 4);
+
+  ctx.strokeStyle = 'rgba(134, 239, 172, 0.16)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < width; x += 48) {
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(70, 120, 150, 0.08)' : 'rgba(20, 40, 55, 0.28)';
-    ctx.lineWidth = i === 1 ? 6 : 2;
+    ctx.moveTo(x, groundY + 4);
+    ctx.lineTo(x - 16, height);
     ctx.stroke();
   }
-  ctx.restore();
 }
 
 function drawTurbine(cx, cy, radius, angle) {
@@ -358,6 +428,40 @@ function drawCells() {
   }
 }
 
+function drawKey() {
+  if (!keyItem) return;
+  const bob = Math.sin(keyItem.pulse) * 4;
+  const kx = keyItem.x;
+  const ky = keyItem.y + bob;
+
+  ctx.save();
+  ctx.translate(kx, ky);
+
+  // Golden aura
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+  ctx.fill();
+
+  // Key bow (ring)
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(-6, 0, 6, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Key shaft & teeth
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(12, 0);
+  ctx.moveTo(7, 0);
+  ctx.lineTo(7, 5);
+  ctx.moveTo(11, 0);
+  ctx.lineTo(11, 6);
+  ctx.stroke();
+
+  ctx.restore();
+}
 function drawHazards() {
   for (const h of hazards) {
     ctx.save();
@@ -466,6 +570,7 @@ function render(now) {
 
   if (gameState !== 'menu') {
     drawCells();
+    drawKey();
     drawHazards();
     drawPlayer();
   }
