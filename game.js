@@ -456,7 +456,7 @@ function updateGame(dt) {
   }
   timerEl.textContent = Math.ceil(phaseTimer);
 
-    updateObstacles(dt);
+  updateObstacles(dt);
   updateEnemies(dt);
   if (gameState !== 'playing') return;
   updatePlayer(dt);
