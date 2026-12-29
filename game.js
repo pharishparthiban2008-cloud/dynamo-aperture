@@ -210,6 +210,24 @@ function startGame() {
   overlayEl.classList.add('hidden');
 }
 
+function showLevelComplete() {
+  gameState = 'levelComplete';
+  overlayTitleEl.textContent = 'LEVEL 1 COMPLETE!';
+  overlaySubtitleEl.innerHTML = `Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Shield: <strong>${player.shield}</strong><br />Press <strong>Space</strong> or click below for Phase 2.`;
+  startBtn.textContent = 'NEXT LEVEL';
+  overlayEl.classList.remove('hidden');
+}
+
+function continueNextLevel() {
+  phase = 2;
+  phaseTimer = PHASE_DURATION;
+  phaseEl.textContent = phase;
+  timerEl.textContent = Math.ceil(phaseTimer);
+  player.invulnTimer = 1.0;
+  gameState = 'playing';
+  overlayEl.classList.add('hidden');
+}
+
 function endGame() {
   gameState = 'gameover';
   if (score > bestScore) {
@@ -341,6 +359,12 @@ function updatePlayer(dt) {
 
     phaseTimer -= dt;
     if (phaseTimer <= 0) {
+      if (phase === 1) {
+        phaseTimer = 0;
+        timerEl.textContent = 0;
+        showLevelComplete();
+        return;
+      }
       phase += 1;
       phaseTimer = PHASE_DURATION;
       phaseEl.textContent = phase;
@@ -751,11 +775,17 @@ function drawKey() {
         e.preventDefault();
         if (gameState === 'playing') {
           triggerDash();
+        } else if (gameState === 'levelComplete') {
+          continueNextLevel();
         } else {
           startGame();
         }
       } else if (e.code === 'Enter' && gameState !== 'playing') {
-        startGame();
+        if (gameState === 'levelComplete') {
+          continueNextLevel();
+        } else {
+          startGame();
+        }
       }
     });
 
@@ -792,7 +822,13 @@ function drawKey() {
   jumpBtn.addEventListener('pointerleave', releaseJump);
   jumpBtn.addEventListener('pointercancel', releaseJump);
 
-  startBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => {
+  if (gameState === 'levelComplete') {
+    continueNextLevel();
+  } else {
+    startGame();
+  }
+});
   window.addEventListener('resize', resize);
   resize();
   requestAnimationFrame(render);
