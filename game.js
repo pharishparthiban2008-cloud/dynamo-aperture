@@ -63,6 +63,7 @@ const cells = [];
 const coins = [];
 const hazards = [];
 const obstacles = [];
+const enemies = [];
 let hazardSpawnTimer = 0;
 let groundHeight = 76;
 let keyItem = null;
@@ -158,6 +159,54 @@ function updateObstacles(dt) {
   }
 }
 
+function spawnEnemies() {
+  enemies.length = 0;
+  const groundY = height - groundHeight;
+  const specs = [
+    { xRatio: 0.2, y: groundY - 16, vx: 130, radius: 15 },
+    { xRatio: 0.8, y: groundY - 16, vx: -150, radius: 15 },
+    { xRatio: 0.5, y: Math.max(90, groundY - 260), vx: 170, radius: 14 },
+  ];
+
+  for (const s of specs) {
+    enemies.push({
+      x: width * s.xRatio,
+      y: s.y,
+      vx: s.vx,
+      radius: s.radius,
+      pulse: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function updateEnemies(dt) {
+  for (const e of enemies) {
+    e.x += e.vx * dt;
+    e.pulse += dt * 6;
+
+    if (e.x < e.radius + 10) {
+      e.x = e.radius + 10;
+      e.vx = Math.abs(e.vx);
+    } else if (e.x > width - e.radius - 10) {
+      e.x = width - e.radius - 10;
+      e.vx = -Math.abs(e.vx);
+    }
+
+    if (player.invulnTimer <= 0 && player.dashTimer <= 0) {
+      const dist = Math.hypot(player.x - e.x, player.y - e.y);
+      if (dist < player.radius + e.radius - 2) {
+        player.shield -= 1;
+        shieldEl.textContent = Math.max(0, player.shield);
+        player.invulnTimer = 1.2;
+        if (player.shield <= 0) {
+          endGame();
+          return;
+        }
+      }
+    }
+  }
+}
+
 function spawnKey() {
   const margin = 64;
   const maxY = Math.max(130, height - groundHeight - margin);
@@ -227,6 +276,7 @@ function startGame(startPhase = 1) {
   coins.length = 0;
   hazards.length = 0;
   spawnObstacles();
+  spawnEnemies();
   hazardSpawnTimer = 0.6;
   keyItem = null;
   keySpawnTimer = 3.5;
@@ -407,6 +457,8 @@ function updateGame(dt) {
   timerEl.textContent = Math.ceil(phaseTimer);
 
     updateObstacles(dt);
+  updateEnemies(dt);
+  if (gameState !== 'playing') return;
   updatePlayer(dt);
 
   // Collect energy cells
@@ -651,6 +703,36 @@ function drawObstacles() {
   }
 }
 
+function drawEnemies() {
+  for (const e of enemies) {
+    const bob = Math.sin(e.pulse) * 2;
+    ctx.save();
+    ctx.translate(e.x, e.y + bob);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius * 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.2)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#dc2626';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fca5a5';
+    ctx.stroke();
+
+    const dir = e.vx >= 0 ? 1 : -1;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(dir * 4, -3, 2.5, 0, Math.PI * 2);
+    ctx.arc(dir * 9, -3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawKey() {
   if (!keyItem) return;
   const bob = Math.sin(keyItem.pulse) * 4;
@@ -797,6 +879,7 @@ function render(now) {
     drawCoins();
     drawKey();
     drawHazards();
+    drawEnemies();
     drawPlayer();
   }
 
