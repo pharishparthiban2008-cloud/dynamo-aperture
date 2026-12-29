@@ -56,6 +56,8 @@ const player = {
   invulnTimer: 0,
   dashCooldown: 0,
   dashTimer: 0,
+  speedBoostTimer: 0,
+  magnetTimer: 0,
   trail: [],
 };
 
@@ -64,6 +66,8 @@ const coins = [];
 const hazards = [];
 const obstacles = [];
 const enemies = [];
+const powerUps = [];
+let powerUpSpawnTimer = 5;
 let hazardSpawnTimer = 0;
 let groundHeight = 76;
 let keyItem = null;
@@ -207,6 +211,20 @@ function updateEnemies(dt) {
   }
 }
 
+function spawnPowerUp() {
+  const types = ['speed', 'shield', 'magnet'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  const margin = 60;
+  const maxY = Math.max(130, height - groundHeight - margin);
+  powerUps.push({
+    x: margin + Math.random() * Math.max(100, width - margin * 2),
+    y: margin + Math.random() * (maxY - margin),
+    radius: 13,
+    type,
+    pulse: 0,
+  });
+}
+
 function spawnKey() {
   const margin = 64;
   const maxY = Math.max(130, height - groundHeight - margin);
@@ -269,12 +287,16 @@ function startGame(startPhase = 1) {
   player.invulnTimer = 1.0;
   player.dashCooldown = 0;
   player.dashTimer = 0;
+  player.speedBoostTimer = 0;
+  player.magnetTimer = 0;
   player.trail.length = 0;
   shieldEl.textContent = player.shield;
 
   cells.length = 0;
   coins.length = 0;
   hazards.length = 0;
+  powerUps.length = 0;
+  powerUpSpawnTimer = 5;
   spawnObstacles();
   spawnEnemies();
   hazardSpawnTimer = 0.6;
@@ -394,7 +416,8 @@ function updatePlayer(dt) {
   if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
 
   if (moveX !== 0) {
-    player.vx += moveX * player.speed * dt;
+    const activeSpeed = player.speedBoostTimer > 0 ? player.speed * 1.45 : player.speed;
+    player.vx += moveX * activeSpeed * dt;
     player.angle = moveX > 0 ? 0 : Math.PI;
   }
 
@@ -431,6 +454,8 @@ function updatePlayer(dt) {
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
   if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
   if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+  if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - dt);
+  if (player.magnetTimer > 0) player.magnetTimer = Math.max(0, player.magnetTimer - dt);
 
   player.trail.push({ x: player.x, y: player.y, alpha: player.dashTimer > 0 ? 0.7 : 0.35 });
   if (player.trail.length > 14) player.trail.shift();
@@ -458,6 +483,7 @@ function updateGame(dt) {
 
   updateObstacles(dt);
   updateEnemies(dt);
+  updatePowerUps(dt);
   if (gameState !== 'playing') return;
   updatePlayer(dt);
 
@@ -703,6 +729,80 @@ function drawObstacles() {
   }
 }
 
+function updatePowerUps(dt) {
+  powerUpSpawnTimer -= dt;
+  if (powerUpSpawnTimer <= 0 && powerUps.length < 2) {
+    spawnPowerUp();
+    powerUpSpawnTimer = 7 + Math.random() * 4;
+  }
+
+  // Magnet effect pulls nearby cells and coins toward player
+  if (player.magnetTimer > 0) {
+    for (const item of [...cells, ...coins]) {
+      const dx = player.x - item.x;
+      const dy = player.y - item.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < 240) {
+        item.x += (dx / dist) * 260 * dt;
+        item.y += (dy / dist) * 260 * dt;
+      }
+    }
+  }
+
+  for (let i = powerUps.length - 1; i >= 0; i--) {
+    const p = powerUps[i];
+    p.pulse += dt * 4;
+    const dist = Math.hypot(player.x - p.x, player.y - p.y);
+    if (dist < player.radius + p.radius + 4) {
+      powerUps.splice(i, 1);
+      if (p.type === 'speed') {
+        player.speedBoostTimer = 6;
+      } else if (p.type === 'shield') {
+        if (player.shield < 3) {
+          player.shield += 1;
+          shieldEl.textContent = player.shield;
+        } else {
+          player.invulnTimer = 2.5;
+        }
+      } else if (p.type === 'magnet') {
+        player.magnetTimer = 6;
+      }
+    }
+  }
+}
+
+function drawPowerUps() {
+  for (const p of powerUps) {
+    const bob = Math.sin(p.pulse) * 3;
+    const color = p.type === 'speed' ? '#38bdf8' : p.type === 'shield' ? '#4ade80' : '#c084fc';
+    const label = p.type === 'speed' ? 'S' : p.type === 'shield' ? '+' : 'M';
+
+    ctx.save();
+    ctx.translate(p.x, p.y + bob);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius * 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = `${color}33`;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 1);
+
+    ctx.restore();
+  }
+}
+
 function drawEnemies() {
   for (const e of enemies) {
     const bob = Math.sin(e.pulse) * 2;
@@ -880,6 +980,7 @@ function render(now) {
     drawKey();
     drawHazards();
     drawEnemies();
+    drawPowerUps();
     drawPlayer();
   }
 
