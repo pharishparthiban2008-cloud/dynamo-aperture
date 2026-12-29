@@ -11,6 +11,7 @@ const overlayEl = document.getElementById('overlay');
 const overlayTitleEl = document.getElementById('overlayTitle');
 const overlaySubtitleEl = document.getElementById('overlaySubtitle');
 const startBtn = document.getElementById('startBtn');
+const level2Btn = document.getElementById('level2Btn');
 const leftBtn = document.getElementById('leftBtn');
 const rightBtn = document.getElementById('rightBtn');
 const jumpBtn = document.getElementById('jumpBtn');
@@ -28,7 +29,14 @@ let phase = 1;
 const PHASE_DURATION = 30;
 let phaseTimer = PHASE_DURATION;
 let bestScore = Number(localStorage.getItem('dynamo_best') || 0);
+let level2Unlocked = localStorage.getItem('dynamo_level2_unlocked') === 'true';
 bestEl.textContent = bestScore;
+
+function updateLevel2Button() {
+  level2Btn.disabled = !level2Unlocked;
+  level2Btn.textContent = level2Unlocked ? 'LEVEL 2' : 'LEVEL 2 (LOCKED)';
+}
+updateLevel2Button();
 
 const keys = new Set();
 
@@ -171,10 +179,10 @@ function spawnHazard() {
   });
 }
 
-function startGame() {
+function startGame(startPhase = 1) {
   score = 0;
   coinCount = 0;
-  phase = 1;
+  phase = startPhase;
   phaseTimer = PHASE_DURATION;
   scoreEl.textContent = score;
   coinsEl.textContent = coinCount;
@@ -212,6 +220,9 @@ function startGame() {
 
 function showLevelComplete() {
   gameState = 'levelComplete';
+  level2Unlocked = true;
+  localStorage.setItem('dynamo_level2_unlocked', 'true');
+  updateLevel2Button();
   overlayTitleEl.textContent = 'LEVEL 1 COMPLETE!';
   overlaySubtitleEl.innerHTML = `Score: <strong>${score}</strong> &bull; Coins: <strong>${coinCount}</strong> &bull; Shield: <strong>${player.shield}</strong><br />Press <strong>Space</strong> or click below for Phase 2.`;
   startBtn.textContent = 'NEXT LEVEL';
@@ -826,7 +837,13 @@ function drawKey() {
   if (gameState === 'levelComplete') {
     continueNextLevel();
   } else {
-    startGame();
+    startGame(1);
+  }
+});
+
+level2Btn.addEventListener('click', () => {
+  if (level2Unlocked) {
+    startGame(2);
   }
 });
   window.addEventListener('resize', resize);
