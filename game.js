@@ -2,6 +2,7 @@ const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
 const scoreEl = document.getElementById('scoreValue');
+const coinsEl = document.getElementById('coinsValue');
 const bestEl = document.getElementById('bestValue');
 const shieldEl = document.getElementById('shieldValue');
 const overlayEl = document.getElementById('overlay');
@@ -20,6 +21,7 @@ let turbineAngle = 0;
 
 let gameState = 'menu'; // 'menu' | 'playing' | 'gameover'
 let score = 0;
+let coinCount = 0;
 let bestScore = Number(localStorage.getItem('dynamo_best') || 0);
 bestEl.textContent = bestScore;
 
@@ -45,6 +47,7 @@ const player = {
 };
 
 const cells = [];
+const coins = [];
 const hazards = [];
 let hazardSpawnTimer = 0;
 let groundHeight = 76;
@@ -82,6 +85,17 @@ function spawnCell() {
     y: margin + Math.random() * (maxY - margin),
     radius: 9,
     pulse: Math.random() * Math.PI * 2,
+  });
+}
+
+function spawnCoin() {
+  const margin = 50;
+  const maxY = Math.max(120, height - groundHeight - margin);
+  coins.push({
+    x: margin + Math.random() * Math.max(100, width - margin * 2),
+    y: margin + Math.random() * (maxY - margin),
+    radius: 10,
+    spin: Math.random() * Math.PI * 2,
   });
 }
 
@@ -132,7 +146,9 @@ function spawnHazard() {
 
 function startGame() {
   score = 0;
+  coinCount = 0;
   scoreEl.textContent = score;
+  coinsEl.textContent = coinCount;
   player.x = width * 0.5;
   player.y = height * 0.5;
   player.vx = 0;
@@ -145,6 +161,7 @@ function startGame() {
   shieldEl.textContent = player.shield;
 
   cells.length = 0;
+  coins.length = 0;
   hazards.length = 0;
   hazardSpawnTimer = 0.6;
   keyItem = null;
@@ -152,6 +169,9 @@ function startGame() {
 
   for (let i = 0; i < 4; i++) {
     spawnCell();
+  }
+  for (let i = 0; i < 3; i++) {
+    spawnCoin();
   }
 
   gameState = 'playing';
@@ -261,6 +281,21 @@ function updatePlayer(dt) {
         score += 10;
         scoreEl.textContent = score;
         spawnCell();
+      }
+    }
+
+    // Collect coins
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const coin = coins[i];
+      coin.spin += dt * 4;
+      const dist = Math.hypot(player.x - coin.x, player.y - coin.y);
+      if (dist < player.radius + coin.radius + 4) {
+        coins.splice(i, 1);
+        coinCount += 1;
+        score += 25;
+        coinsEl.textContent = coinCount;
+        scoreEl.textContent = score;
+        spawnCoin();
       }
     }
 
@@ -437,7 +472,32 @@ function updatePlayer(dt) {
     }
   }
 
-  function drawKey() {
+  function drawCoins() {
+  for (const coin of coins) {
+    const scaleX = 0.45 + Math.abs(Math.cos(coin.spin)) * 0.55;
+    ctx.save();
+    ctx.translate(coin.x, coin.y);
+    ctx.scale(scaleX, 1);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, coin.radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fef08a';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, coin.radius * 0.45, 0, Math.PI * 2);
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+function drawKey() {
     if (!keyItem) return;
     const bob = Math.sin(keyItem.pulse) * 4;
     const kx = keyItem.x;
@@ -579,6 +639,7 @@ function updatePlayer(dt) {
 
     if (gameState !== 'menu') {
       drawCells();
+      drawCoins();
       drawKey();
       drawHazards();
       drawPlayer();
